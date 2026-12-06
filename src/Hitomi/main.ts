@@ -92,6 +92,7 @@ import {
   setSearchFilterLength,
   setSearchFilterTags,
   TAG_CACHE_REFRESH_INTERVAL_MS,
+  TAG_CACHE_STATE_KEY,
 } from "./settings";
 import { getGallery, getGalleryIds } from "./utils/gallery";
 import { ImageUriResolver } from "./utils/uri";
@@ -223,7 +224,6 @@ const IDSET_CACHE_STATE_KEY = "hitomi.idSetCache.v1";
 const RELATED_VIEW_COUNTS_KEY = "hitomi.relatedViewCounts";
 const RELATED_SHOWN_WINDOW_KEY = "hitomi.relatedShownWindow";
 const RELATED_RESUME_STATE_KEY = "hitomi.relatedResume";
-const TAG_CACHE_STATE_KEY = "hitomi.tagCache";
 const TAG_CACHE_VERSION = 2;
 const TAG_CACHE_VERSION_KEY = "hitomi.tagCacheVersion";
 const MERGED_TAGS_CACHE_KEY = "hitomi.mergedMaleFemaleTagSlugs";
@@ -234,6 +234,39 @@ const GALLERY_CACHE_MAX_SIZE = 300;
 // JSC has no reliable setTimeout, so saves coalesce on a change count
 // instead of a time debounce.
 const GALLERY_CACHE_SAVE_BATCH = 8;
+
+/**
+ * Parse a direct gallery ID or Hitomi gallery/reader URL from a search query.
+ */
+export function extractHitomiGalleryIdFromQuery(
+  rawQuery: string | undefined,
+): number | undefined {
+  const trimmed = (rawQuery ?? "").trim();
+  if (!trimmed) return undefined;
+
+  if (/^\d+$/.test(trimmed)) {
+    const id = Number.parseInt(trimmed, 10);
+    return Number.isFinite(id) && id > 0 ? id : undefined;
+  }
+
+  const galleryOrReaderMatch = trimmed.match(
+    /^(?:https?:\/\/)?(?:www\.)?hitomi\.la\/(?:galleries|reader)\/(\d+)(?:\.html)?(?:[?#].*)?$/i,
+  );
+  if (galleryOrReaderMatch?.[1]) {
+    const id = Number.parseInt(galleryOrReaderMatch[1], 10);
+    return Number.isFinite(id) && id > 0 ? id : undefined;
+  }
+
+  const urlMatch = trimmed.match(
+    /^(?:https?:\/\/)?(?:www\.)?hitomi\.la\/(?!tag\/|artist\/|group\/|series\/|character\/|type\/)(?:[^/?#]+\/)+(?:[^/?#]*[/-])?(\d+)\.html(?:[?#].*)?$/i,
+  );
+  if (urlMatch?.[1]) {
+    const id = Number.parseInt(urlMatch[1], 10);
+    return Number.isFinite(id) && id > 0 ? id : undefined;
+  }
+
+  return undefined;
+}
 
 class InlineSearchFilterForm extends SearchFilterForm {
   override getSections() {
@@ -3076,29 +3109,26 @@ export class HitomiExtension implements ExtensionImpl<typeof hitomiInfo> {
         this.searchConsecutiveEmpty = 0;
       }
 
-      // A bare numeric query is a gallery-ID lookup. Return the gallery even
-      // when Hide Read is on, matching NHentai's ID-search behavior.
-      const numericQuery = (query.title ?? "").trim();
-      if (/^\d+$/.test(numericQuery)) {
-        const galleryId = Number.parseInt(numericQuery, 10);
-        if (Number.isFinite(galleryId) && galleryId > 0) {
-          try {
-            const { items } = await this.getGalleryDetailsIncremental(
-              [galleryId],
-              0,
-              1,
-              undefined,
-              { skipHideRead: true, maxScanIds: 1 },
-            );
-            finishSearchWave("id", items.length);
-            return {
-              items: this.discoverItemsToSearchResults(items),
-              metadata: undefined,
-            };
-          } catch {
-            finishSearchWave("id", 0);
-            return { items: [], metadata: undefined };
-          }
+      // A bare numeric query or direct Hitomi gallery URL is a gallery-ID lookup.
+      // Return the gallery even when Hide Read is on, matching NHentai's ID-search behavior.
+      const directGalleryId = extractHitomiGalleryIdFromQuery(query.title);
+      if (directGalleryId !== undefined) {
+        try {
+          const { items } = await this.getGalleryDetailsIncremental(
+            [directGalleryId],
+            0,
+            1,
+            undefined,
+            { skipHideRead: true, maxScanIds: 1 },
+          );
+          finishSearchWave("id", items.length);
+          return {
+            items: this.discoverItemsToSearchResults(items),
+            metadata: undefined,
+          };
+        } catch {
+          finishSearchWave("id", 0);
+          return { items: [], metadata: undefined };
         }
       }
 
@@ -3639,11 +3669,14 @@ export class HitomiExtension implements ExtensionImpl<typeof hitomiInfo> {
     // Mark as read when viewing details if setting is enabled
     // Do this BEFORE checking isRead so the synopsis reflects the new state
     if (getHideReadSetting() && getMarkReadOnViewSetting()) {
-      const tagNames = gallery.tags
-        .filter(
+      const sortedTagObjs = this.sortTags(
+        gallery.tags.filter(
           (t) => t.type === "tag" || t.type === "male" || t.type === "female",
-        )
-        .map((t) => (t.type === "tag" ? t.name : `${t.type}:${t.name}`));
+        ),
+      );
+      const tagNames = sortedTagObjs.map((t) =>
+        t.type === "tag" ? t.name : `${t.type}:${t.name}`,
+      );
       const { isFirstRead } = markMangaAsRead(
         mangaId,
         gallery.title.display || gallery.title.japanese,
@@ -3737,11 +3770,17 @@ export class HitomiExtension implements ExtensionImpl<typeof hitomiInfo> {
     this.requestManager.setSyncGG(() => this.syncGG());
     await this.syncGG();
     const gallery = await this.loadGalleryWithRetry(chapter.chapterId);
-    const tagNames = gallery.tags
-      .filter(
+    if (this.tagData.size === 0) {
+      this.restoreTagsFromCache();
+    }
+    const sortedTagObjs = this.sortTags(
+      gallery.tags.filter(
         (t) => t.type === "tag" || t.type === "male" || t.type === "female",
-      )
-      .map((t) => (t.type === "tag" ? t.name : `${t.type}:${t.name}`));
+      ),
+    );
+    const tagNames = sortedTagObjs.map((t) =>
+      t.type === "tag" ? t.name : `${t.type}:${t.name}`,
+    );
     const wasDescMarked = getDescMarkedReadIds().has(chapter.chapterId);
     markMangaAsRead(
       chapter.chapterId,

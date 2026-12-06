@@ -274,7 +274,7 @@ export const PREFERRED_IMAGE_FORMAT_OPTIONS: {
   id: PreferredImageFormat;
   label: string;
 }[] = [
-    { id: "webp", label: "WebP (Lower Crash Risk)" },
+    { id: "webp", label: "WebP (Lower Quality)" },
     { id: "avif", label: "AVIF (Higher Quality)" },
   ];
 
@@ -358,16 +358,19 @@ const DEFAULT_DATE_FORMAT = "mm_dd_yy" as const;
 const DEFAULT_DATE_SEPARATOR = "period" as DateSeparatorId;
 const DEFAULT_VIEWED_HISTORY: string[] = [];
 const DEFAULT_DISPLAY_OPTIONS: DisplayOptionId[] = [
-  "hide_read_letter", // Show read indicator 'r' - ON by default
-  "show_page_count", // Show page count in subtitle - ON by default
-  "desc_show_date", // Show full date in description - ON by default
-  "desc_relative_date", // Show relative date in description - ON by default
-  "parodies_bottom", // List parodies/characters in description - ON by default
-  "show_tags_in_desc",
-  "show_related_order", // Show [r1], [1], etc. in related manga subtitle - ON by default
-  "show_tag_counts",
-  "abbreviate_tag_counts",
-  "show_manga_id_in_description",
+  "hide_read_letter", // Show Read Indicator 'r'
+  "show_page_count", // Show Page Count ("67p | ")
+  "subtitle_date", // Show Date in Subtitle ("12.06.26 | ")
+  "subtitle_relative", // Show Relative Date in Subtitle ("9d | ")
+  "desc_show_date", // Show Date in Description ("12.06.26 | ")
+  "desc_relative_date", // Show Relative Date in Description ("9d | ")
+  "parodies_bottom", // Show Characters in Description
+  "show_tags_in_desc", // Show Tags in Description
+  "show_tag_counts", // Show Tag Counts in Search Filters
+  "abbreviate_tag_counts", // Show Tag Count Abbreviations ("11k")
+  "show_manga_id_in_description", // Show Manga ID in Description
+  "show_related_order", // Show Related Count and Order
+  "show_reread_count", // Show Reread Count
 ];
 const DEFAULT_ENABLE_RELATED = true;
 const DEFAULT_REMOVE_SEPARATOR_SPACES = false;
@@ -2705,4 +2708,57 @@ export function getHiddenSections(): Set<string> {
 
 export function setHiddenSections(hidden: Set<string>): void {
   Application.setState([...hidden], DISCOVER_SECTION_HIDDEN_KEY);
+}
+
+export const TAG_CACHE_STATE_KEY = "hitomi.tagCache";
+
+/** Normalize a Hitomi tag name or prefixed tag ref into a lookup slug. */
+export function normalizeHitomiTagKey(rawTag: string): string {
+  return rawTag
+    .replace(/^(?:female|male|tag):/i, "")
+    .replace(/-all$/i, "")
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/ /g, "_");
+}
+
+/** Read cached tag popularity counts from Hitomi's persisted tag cache. */
+export function getHitomiTagPopularityMap(): Map<string, number> {
+  const map = new Map<string, number>();
+  const raw = Application.getState(TAG_CACHE_STATE_KEY);
+  if (!raw) return map;
+
+  if (typeof raw === "string" && raw.includes("|")) {
+    for (const line of raw.split("\n")) {
+      const parts = line.split("|");
+      if (parts.length < 2) continue;
+      const slug = normalizeHitomiTagKey(parts[0] ?? "");
+      const count = Number.parseInt(parts[1] ?? "", 10);
+      if (!slug || !Number.isFinite(count) || count < 0) continue;
+      const existing = map.get(slug) ?? 0;
+      if (count > existing) map.set(slug, count);
+    }
+    return map;
+  }
+
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (!entry || typeof entry !== "object") continue;
+      const obj = entry as Record<string, unknown>;
+      const slug =
+        typeof obj.slug === "string" ? normalizeHitomiTagKey(obj.slug) : "";
+      const countRaw =
+        typeof obj.count === "number"
+          ? obj.count
+          : typeof obj.count === "string"
+            ? Number.parseInt(obj.count, 10)
+            : 0;
+      if (!slug || !Number.isFinite(countRaw) || countRaw < 0) continue;
+      const existing = map.get(slug) ?? 0;
+      if (countRaw > existing) map.set(slug, Math.floor(countRaw));
+    }
+  }
+
+  return map;
 }

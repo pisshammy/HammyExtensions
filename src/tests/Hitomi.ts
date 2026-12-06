@@ -12,17 +12,27 @@ import {
   registerPagesExpressionTests,
   registerSharedStateTests,
 } from './unit.js'
-import { Hitomi, parseTagsFromQuery } from '../Hitomi/main.js'
+import {
+  Hitomi,
+  extractHitomiGalleryIdFromQuery,
+  parseTagsFromQuery,
+} from '../Hitomi/main.js'
 import sourceInfo from '../Hitomi/pbconfig.js'
 import {
+  PREFERRED_IMAGE_FORMAT_OPTIONS,
+  TAG_CACHE_STATE_KEY,
+  getDisplayOptionsSetting,
   getFuzzySearchTagsSetting,
+  getHitomiTagPopularityMap,
   getOnlyFuzzyUnknownTagsSetting,
   getPagesExpressionSetting,
   getSearchFilterDate,
   getSearchFilterLength,
   getSearchFilterTags,
   parsePagesExpression,
+  resetHitomiSettings,
   sanitizePagesExpressionInput,
+  setDisplayOptionsSetting,
   setFuzzySearchTagsSetting,
   setHideReadSetting,
   setOnlyFuzzyUnknownTagsSetting,
@@ -31,6 +41,7 @@ import {
   setSearchFilterLength,
   setSearchFilterTags,
 } from '../Hitomi/settings.js'
+import { formatRereadTagsByPopularity } from '../Hitomi/statistics.js'
 
 const DATE_SORT: SortingOption = { id: 'date_added', label: 'Date Added' }
 const UNAVAILABLE = 'LiveDataUnavailable'
@@ -137,6 +148,126 @@ export async function runTests(logger: TestLogger) {
       setSearchFilterLength(original.length)
       setSearchFilterDate(original.date)
       setSearchFilterTags(original.tags)
+    }
+  })
+
+  suite.test('extractHitomiGalleryIdFromQuery parses bare IDs and direct Hitomi URLs', async () => {
+    const cases: [string, number | undefined][] = [
+      ['4382703', 4382703],
+      [' 703325 ', 703325],
+      ['https://hitomi.la/doujinshi/the-contract---dekizarx-english-4382703.html#1', 4382703],
+      ['http://www.hitomi.la/manga/some-title-123456.html?foo=bar#2', 123456],
+      ['https://hitomi.la/galleries/987654.html', 987654],
+      ['https://hitomi.la/reader/654321.html#12', 654321],
+      ['hitomi.la/cg/test-gallery-42.html', 42],
+      ['https://hitomi.la/tag/female:ahegao-all.html', undefined],
+      ['https://hitomi.la/alltags-123.html', undefined],
+      ['regular search query', undefined],
+      ['0', undefined],
+    ]
+    for (const [input, expected] of cases) {
+      const actual = extractHitomiGalleryIdFromQuery(input)
+      assert(
+        actual === expected,
+        `extractHitomiGalleryIdFromQuery(${JSON.stringify(input)}) = ${actual}, expected ${expected}`,
+      )
+    }
+  })
+
+  suite.test('formatRereadTagsByPopularity sorts reread tags by popularity descending', async () => {
+    const originalTagCache = Application.getState(TAG_CACHE_STATE_KEY)
+    try {
+      Application.setState(
+        [
+          'zebra_tag|150|tag|zebra_tag',
+          'big_breasts|95000|female|female:big_breasts',
+          'sole_female|120000|female|female:sole_female',
+          'alpha_tag|500|tag|alpha_tag',
+        ].join('\n'),
+        TAG_CACHE_STATE_KEY,
+      )
+      const popularityMap = getHitomiTagPopularityMap()
+      const sorted = formatRereadTagsByPopularity(
+        [
+          'alpha tag',
+          'female:big breasts',
+          'rare_unindexed_tag',
+          'female:sole female',
+          'tag:big breasts',
+          'zebra tag',
+        ],
+        popularityMap,
+      )
+      assert(
+        JSON.stringify(sorted) ===
+          JSON.stringify([
+            'sole female',
+            'big breasts',
+            'alpha tag',
+            'zebra tag',
+            'rare_unindexed_tag',
+          ]),
+        `unexpected reread tag order: ${JSON.stringify(sorted)}`,
+      )
+    } finally {
+      Application.setState(originalTagCache, TAG_CACHE_STATE_KEY)
+    }
+  })
+
+  suite.test('Hitomi settings defaults, labels, and footer cleanup match specification', async () => {
+    const originalDisplayOptions = getDisplayOptionsSetting()
+    try {
+      const webpOption = PREFERRED_IMAGE_FORMAT_OPTIONS.find(
+        (opt) => opt.id === 'webp',
+      )
+      assert(
+        webpOption?.label === 'WebP (Lower Quality)',
+        `expected WebP label "WebP (Lower Quality)", got ${JSON.stringify(webpOption?.label)}`,
+      )
+
+      resetHitomiSettings()
+      const defaults = getDisplayOptionsSetting()
+      const expectedOn = [
+        'hide_read_letter',
+        'show_page_count',
+        'subtitle_date',
+        'subtitle_relative',
+        'desc_show_date',
+        'desc_relative_date',
+        'parodies_bottom',
+        'show_tags_in_desc',
+        'show_tag_counts',
+        'abbreviate_tag_counts',
+        'show_manga_id_in_description',
+        'show_related_order',
+        'show_reread_count',
+      ]
+      const expectedOff = ['show_lang_tip', 'show_tags_alpha']
+      for (const id of expectedOn) {
+        assert(
+          defaults.includes(id as any),
+          `expected Hitomi default display option ${id} to be enabled`,
+        )
+      }
+      for (const id of expectedOff) {
+        assert(
+          !defaults.includes(id as any),
+          `expected Hitomi default display option ${id} to be disabled`,
+        )
+      }
+
+      const form = await Hitomi.getSettingsForm()
+      const dateSection = form
+        .getSections()
+        .find((section: any) => section.id === 'dateSettings') as any
+      assert(dateSection, 'expected dateSettings section')
+      assert(
+        !dateSection.footer,
+        `expected no footer on dateSettings, got ${JSON.stringify(dateSection.footer)}`,
+      )
+    } finally {
+      setDisplayOptionsSetting(originalDisplayOptions)
+      setHideReadSetting(false)
     }
   })
 

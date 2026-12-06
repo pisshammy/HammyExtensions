@@ -190,6 +190,31 @@ class InlineSearchFilterForm extends SearchFilterForm {
 }
 
 const DOMAIN = "https://nhentai.net";
+
+/**
+ * Parse a direct gallery ID or nhentai gallery URL from a search query.
+ */
+export function extractNHentaiGalleryIdFromQuery(
+  rawQuery: string | undefined,
+): string | undefined {
+  const trimmed = (rawQuery ?? "").trim();
+  if (!trimmed) return undefined;
+
+  if (/^\d+$/.test(trimmed)) {
+    const id = Number.parseInt(trimmed, 10);
+    return Number.isFinite(id) && id > 0 ? String(id) : undefined;
+  }
+
+  const urlMatch = trimmed.match(
+    /^(?:https?:\/\/)?(?:www\.)?nhentai\.net\/g\/(\d+)(?:[/?#].*)?$/i,
+  );
+  if (urlMatch?.[1]) {
+    const id = Number.parseInt(urlMatch[1], 10);
+    return Number.isFinite(id) && id > 0 ? String(id) : undefined;
+  }
+
+  return undefined;
+}
 const API_V2_URL = `${DOMAIN}/api/v2`;
 const EMPTY_QUERY = '""';
 const READ_STATE_KEY = "nhentai.readHistory";
@@ -2570,6 +2595,20 @@ export class NHentaiExtension implements ExtensionImpl<typeof NHentaiConfig> {
         effectiveSort = "date";
       let trimmedTitle = query.title?.trim() ?? "";
 
+      const directGalleryId = extractNHentaiGalleryIdFromQuery(trimmedTitle);
+      if (directGalleryId) {
+        try {
+          const gallery = await this.fetchGallery(directGalleryId);
+          return {
+            items: [this.mapGalleryToSearchResult(gallery)],
+            metadata: undefined,
+          };
+        } catch (error) {
+          console.error("Failed to fetch gallery by ID", error);
+          return { items: [], metadata: undefined };
+        }
+      }
+
       // Detect OR groups typed in the search bar (e.g. "yuri OR maid" or "yuri || maid")
       // Extract them as additionalOrGroups and strip OR from the title so the API
       // doesn't receive a literal OR string it doesn't understand.
@@ -2605,19 +2644,6 @@ export class NHentaiExtension implements ExtensionImpl<typeof NHentaiConfig> {
           }
         }
         trimmedTitle = remainingParts.join(" ").trim();
-      }
-
-      if (trimmedTitle && /^\d+$/.test(trimmedTitle)) {
-        try {
-          const gallery = await this.fetchGallery(trimmedTitle);
-          return {
-            items: [this.mapGalleryToSearchResult(gallery)],
-            metadata: undefined,
-          };
-        } catch (error) {
-          console.error("Failed to fetch gallery by ID", error);
-          return { items: [], metadata: undefined };
-        }
       }
 
       const {

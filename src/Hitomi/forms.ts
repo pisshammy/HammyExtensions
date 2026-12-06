@@ -412,14 +412,8 @@ export class HitomiSettingsForm extends Form {
         }),
       ]),
       // Date and Format Settings section
-      Section(
-        {
-          id: "dateSettings",
-          footer:
-            'Known App Limitation:\n\nCrashes occur due to memory issues. Enabling "Downsample Pages" in the reader may help.',
-        },
-        [
-          SelectRow("dateFormatNav", {
+      Section("dateSettings", [
+        SelectRow("dateFormatNav", {
             title: "Date Format",
             layout: "list",
             value: [this.dateFormat],

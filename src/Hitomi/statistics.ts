@@ -27,6 +27,7 @@ import {
   getDisplayedMangaCount,
   getDistinctDisplayedMangaCount,
   getExcludeTagsSetting,
+  getHitomiTagPopularityMap,
   getPageCounts,
   getReadingSessions,
   getRereadDisplayLimit,
@@ -43,6 +44,7 @@ import {
   getTagDisplayLimit,
   getTotalMangaRead,
   getTotalScreenTimeMinutes,
+  normalizeHitomiTagKey,
   ReadingSession,
   removeSpecificRereads,
   removeSpecificTags,
@@ -59,6 +61,27 @@ import {
 } from "./settings";
 
 // -- Helper Functions --
+
+/** Deduplicate reread tags and sort them by Hitomi tag popularity descending. */
+export function formatRereadTagsByPopularity(
+  tags: string[] | undefined,
+  popularityMap: Map<string, number>,
+  limit = 10,
+): string[] {
+  if (!tags || tags.length === 0) return [];
+  const deduped: { clean: string; count: number; idx: number }[] = [];
+  const seen = new Set<string>();
+  for (let idx = 0; idx < tags.length; idx++) {
+    const clean = tags[idx].replace(/^(?:female|male|tag):/i, "");
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    const key = normalizeHitomiTagKey(clean);
+    const count = popularityMap.get(key) ?? -1;
+    deduped.push({ clean, count, idx });
+  }
+  deduped.sort((a, b) => b.count - a.count || a.idx - b.idx);
+  return deduped.slice(0, limit).map((item) => item.clean);
+}
 
 function formatStatValue(n: number, useKiloMega = true): string {
   if (useKiloMega) {
@@ -635,6 +658,7 @@ class RemoveSpecificStatsForm extends Form {
     const tagTotal = sortedTags.reduce((sum, [, c]) => sum + c, 0);
 
     const rereadStats = getRereadStats();
+    const tagPopularityMap = getHitomiTagPopularityMap();
 
     return [
       // Show double-confirm warning at top when first confirm was clicked
@@ -709,19 +733,10 @@ class RemoveSpecificStatsForm extends Form {
             layout: "list",
             value: this.selectedRereads,
             items: rereadStats.top.map((entry, idx) => {
-              const rawTags =
-                entry.tags && entry.tags.length > 0
-                  ? entry.tags.slice(0, 10)
-                  : [];
-              const seen = new Set<string>();
-              const cleanedTags: string[] = [];
-              for (const t of rawTags) {
-                const clean = t.replace(/^(?:female|male|tag):/i, "");
-                if (!seen.has(clean)) {
-                  seen.add(clean);
-                  cleanedTags.push(clean);
-                }
-              }
+              const cleanedTags = formatRereadTagsByPopularity(
+                entry.tags,
+                tagPopularityMap,
+              );
               const tagStr = cleanedTags.join(", ");
               const subtitle = tagStr
                 ? `${entry.count} reads | ID: ${entry.mangaId} | ${tagStr}`
@@ -826,6 +841,7 @@ class ContentStatsForm extends Form {
 
     // -- Reread Stats --
     const rereadStats = getRereadStats();
+    const tagPopularityMap = getHitomiTagPopularityMap();
     const rereadLimit = getRereadDisplayLimit();
     const displayRereadLimit = normalizeDisplayLimit(
       rereadStats.top.length,
@@ -833,18 +849,10 @@ class ContentStatsForm extends Form {
     );
     const displayedRereads = rereadStats.top.slice(0, displayRereadLimit);
     const rereadRows = displayedRereads.map((entry, idx) => {
-      const rawTags =
-        entry.tags && entry.tags.length > 0 ? entry.tags.slice(0, 10) : [];
-      // Strip male:/female:/tag: prefixes and deduplicate
-      const seen = new Set<string>();
-      const cleanedTags: string[] = [];
-      for (const t of rawTags) {
-        const clean = t.replace(/^(?:female|male|tag):/i, "");
-        if (!seen.has(clean)) {
-          seen.add(clean);
-          cleanedTags.push(clean);
-        }
-      }
+      const cleanedTags = formatRereadTagsByPopularity(
+        entry.tags,
+        tagPopularityMap,
+      );
       const tagStr = cleanedTags.join(", ");
       const subtitle = tagStr
         ? `${entry.count} reads | ID: ${entry.mangaId} | ${tagStr}`

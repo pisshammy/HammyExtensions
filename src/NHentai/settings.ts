@@ -172,18 +172,20 @@ export const DEFAULT_MARK_READ_ON_VIEW = false;
 export const DEFAULT_DATE_FORMAT = "m_d_yy" as const;
 
 export const DEFAULT_DISPLAY_OPTIONS: DisplayOptionId[] = [
-  "hide_read_letter", // Presence enables read indicator 'r' display
-  "show_page_count",
-  "abbreviate_favorites", // Show favorites as 1.5k format (when shown)
-  // "show_favorite_count" - OFF by default to reduce API calls (skips hydration)
-  "desc_show_date", // Show full date in description - ON by default
-  "desc_relative_date", // Show relative date in description - ON by default
-  "parodies_bottom", // List parodies/characters in description - ON by default
-  "show_id",
-  "show_tags_in_desc",
-  "show_lang_desc",
-  "show_related_order", // Show [Read], [1], etc. in related manga subtitle - ON by default
-  "show_tag_counts",
+  "hide_read_letter", // Show Read Indicator 'r'
+  "show_lang_tip", // Show Language in Subtitle ("EN | ")
+  "show_lang_desc", // Show Language in Description ("EN | ")
+  "show_page_count", // Show Page Count ("67p | ")
+  "show_favorite_count", // Show Favorites in Subtitle ("15114 | ")
+  "abbreviate_favorites", // Show Favorites Abbreviation ("15.1k | ")
+  "desc_show_date", // Show Date in Description ("12.6.26 | ")
+  "desc_relative_date", // Show Relative Date in Description ("9d | ")
+  "parodies_bottom", // Show Characters in Description
+  "show_id", // Show 6-digit ID in Description
+  "show_tags_in_desc", // Show Tags in Description
+  "show_related_order", // Show Related Count and Order
+  "show_tag_counts", // Show Tag Counts in Search Filters
+  "show_reread_count", // Show Reread Count
 ];
 
 export const SORT_PREFERRED_ORDER: SortOption[] = [

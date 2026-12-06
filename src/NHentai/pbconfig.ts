@@ -4,7 +4,7 @@ import { ContentRating, ExtensionInfo, SourceIntents } from "@paperback/types";
 export default {
   name: "NHentai",
   description: "Extension that pulls content from nhentai.net",
-  version: "3.1.2",
+  version: "3.2.0",
   icon: "icon.png",
   language: "multi",
   contentRating: ContentRating.ADULT,
@@ -19,7 +19,7 @@ export default {
   developers: [
     {
       name: "pisshammy",
-      website: "if you want to show love from cashapp: $0hammy0",
+      website: "pee at https://discord.gg/CqmQFTfFgh",
     },
   ],
 } satisfies ExtensionInfo;

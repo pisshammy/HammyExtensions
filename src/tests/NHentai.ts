@@ -12,12 +12,13 @@ import {
   registerPagesExpressionTests,
   registerSharedStateTests,
 } from './unit.js'
-import { NHentai } from '../NHentai/main.js'
+import { NHentai, extractNHentaiGalleryIdFromQuery } from '../NHentai/main.js'
 import sourceInfo from '../NHentai/pbconfig.js'
 import {
   getDateMaxDaysSetting,
   getDateMinDaysSetting,
   getDaysOldFilterSetting,
+  getDisplayOptionsSetting,
   getExcludeTagsSetting,
   getExtraArgumentsSetting,
   getFavoritesThresholdMaxSetting,
@@ -32,7 +33,9 @@ import {
   getSearchFilterLength,
   getSearchFilterTags,
   parsePagesExpression,
+  resetNHentaiSettings,
   sanitizePagesExpressionInput,
+  setDisplayOptionsSetting,
   setExcludeTagsSetting,
   setExtraArgumentsSetting,
   setFavoritesThresholdMaxSetting,
@@ -488,6 +491,71 @@ export async function runTests(logger: TestLogger) {
     for (const section of sections) {
       assert(section.id, 'settings section missing id')
       assert(Array.isArray(section.items), `section ${section.id} missing items`)
+    }
+  })
+
+  suite.test('extractNHentaiGalleryIdFromQuery parses bare IDs and direct nhentai URLs', async () => {
+    const cases: [string, string | undefined][] = [
+      ['703325', '703325'],
+      [' 177013 ', '177013'],
+      ['https://nhentai.net/g/703325/', '703325'],
+      ['https://nhentai.net/g/703325', '703325'],
+      ['http://www.nhentai.net/g/703325/12/#page', '703325'],
+      ['nhentai.net/g/703325?ref=test', '703325'],
+      ['https://nhentai.net/tag/yuri/', undefined],
+      ['yuri OR maid', undefined],
+      ['0', undefined],
+    ]
+    for (const [input, expected] of cases) {
+      const actual = extractNHentaiGalleryIdFromQuery(input)
+      assert(
+        actual === expected,
+        `extractNHentaiGalleryIdFromQuery(${JSON.stringify(input)}) = ${actual}, expected ${expected}`,
+      )
+    }
+  })
+
+  suite.test('NHentai default display options match specification', async () => {
+    const originalDisplayOptions = getDisplayOptionsSetting()
+    try {
+      resetNHentaiSettings()
+      const defaults = getDisplayOptionsSetting()
+      const expectedOn = [
+        'hide_read_letter',
+        'show_lang_tip',
+        'show_lang_desc',
+        'show_page_count',
+        'show_favorite_count',
+        'abbreviate_favorites',
+        'desc_show_date',
+        'desc_relative_date',
+        'parodies_bottom',
+        'show_id',
+        'show_tags_in_desc',
+        'show_related_order',
+        'show_tag_counts',
+        'show_reread_count',
+      ]
+      const expectedOff = [
+        'subtitle_date',
+        'subtitle_relative',
+        'show_tags_alpha',
+      ]
+      for (const id of expectedOn) {
+        assert(
+          defaults.includes(id as any),
+          `expected NHentai default display option ${id} to be enabled`,
+        )
+      }
+      for (const id of expectedOff) {
+        assert(
+          !defaults.includes(id as any),
+          `expected NHentai default display option ${id} to be disabled`,
+        )
+      }
+    } finally {
+      setDisplayOptionsSetting(originalDisplayOptions)
+      setHideReadSetting(false)
     }
   })
 
